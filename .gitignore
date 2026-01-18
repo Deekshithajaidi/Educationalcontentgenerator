@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# Generated files
+audio/
+video/
+transcripts/
+
+# Environment & secrets
+.env
+.env.*
+*.key
+
+# OS files
+.DS_Store

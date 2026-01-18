@@ -1,0 +1,8 @@
+streamlit
+streamlit-extras
+openai
+whisper
+yt-dlp
+ffmpeg-python
+beautifulsoup4
+requests
