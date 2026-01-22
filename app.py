@@ -1,10 +1,5 @@
 import streamlit as st
-from streamlit_extras.stylable_container import stylable_container
-import re
-import tempfile
-import os
 
-# ---------------- BACKEND IMPORTS ----------------
 from utils.youtube_audio import download_audio
 from utils.video_audio import extract_audio_from_video
 from utils.transcriber import transcribe_audio
@@ -16,245 +11,343 @@ from main import (
     generate_structured_notes_llm,
     generate_external_explanation_llm,
     generate_quiz_llm,
+    generate_flashcards_llm,
     parse_quiz,
+    parse_flashcards,
     explain_again
 )
 
-# ---------------- PAGE CONFIG ----------------
-st.set_page_config(page_title="Educational Content Generator", layout="wide")
+# --------------------------------------------------
+# PAGE CONFIG
+# --------------------------------------------------
 
-# ---------------- TYPEWRITER + PASTEL CSS ----------------
-st.markdown("""
-<link href="https://fonts.googleapis.com/css2?family=Special+Elite&display=swap" rel="stylesheet">
-
-<style>
-html, body, [class*="css"] {
-    font-family: 'Special Elite', monospace;
-    background-color: #FFF7FB;
-}
-
-h1 {
-    text-align: center;
-    color: #4A4E69;
-    font-size: 42px;
-    margin-bottom: 25px;
-}
-
-h2 {
-    color: #6D597A;
-    font-size: 24px;
-    margin-top: 30px;
-    margin-bottom: 10px;
-}
-
-p, li {
-    font-size: 16px;
-    line-height: 1.6;
-}
-
-.card {
-    background: #FFFFFF;
-    border-radius: 22px;
-    padding: 30px;
-    margin-bottom: 30px;
-    box-shadow: 0px 10px 25px rgba(0,0,0,0.06);
-}
-
-.stButton>button {
-    background-color: #F2B5D4;
-    color: #3A0F41;
-    border-radius: 14px;
-    padding: 0.6em 1.5em;
-    border: none;
-    font-size: 16px;
-}
-
-.stButton>button:hover {
-    background-color: #E8A1C3;
-}
-</style>
-""", unsafe_allow_html=True)
-
-# ---------------- SESSION STATE ----------------
-for key in ["text", "notes", "explanation", "quiz"]:
-    if key not in st.session_state:
-        st.session_state[key] = None
-
-# ---------------- HELPERS ----------------
-def clean_headings(text):
-    text = re.sub(r"\n\d+\.\s*", "\n", text)
-    text = re.sub(r"^\d+\.\s*", "", text)
-    text = text.replace("Structured Study Notes", "")
-    return text
-
-def save_uploaded_file(uploaded_file):
-    suffix = os.path.splitext(uploaded_file.name)[1]
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(uploaded_file.read())
-        return tmp.name
-
-# ---------------- HEADER ----------------
-st.markdown("<h1>Educational Content Generator</h1>", unsafe_allow_html=True)
-st.markdown(
-    "<p style='text-align:center;'>"
-    "Generate structured learning material from videos, documents, audio, and web resources"
-    "</p>",
-    unsafe_allow_html=True
+st.set_page_config(
+    page_title="Educational Content Generator",
+    layout="wide"
 )
 
-# ======================================================
-# INPUT SELECTION
-# ======================================================
-with stylable_container("input_card", css_styles=".card"):
-    st.header("Select Learning Material")
+# --------------------------------------------------
+# CUSTOM CSS (PASTEL + STRICT FONT + SAFE BUTTONS)
+# --------------------------------------------------
 
-    input_type = st.radio(
-        "Choose input source:",
-        ["YouTube", "Video", "PDF", "Website", "Audio"],
-        horizontal=True
+def load_custom_css():
+    st.markdown("""
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&display=swap');
+
+    html, body, div, span, p, label, input, textarea, button,
+    h1, h2, h3, h4, h5, h6 {
+        font-family: 'IBM Plex Mono', monospace !important;
+        color: #2E2E2E;
+        background-color: #FFFDF6;
+    }
+
+    .main-title {
+        font-size: 3rem;
+        font-weight: 600;
+        margin-bottom: 0.3em;
+    }
+
+    .subtitle {
+        font-size: 1.1rem;
+        color: #555555;
+        margin-bottom: 2.2em;
+    }
+
+    .section-title {
+        background-color: #FFF4CC;
+        padding: 1em 1.2em;
+        border-radius: 14px;
+        margin-bottom: 1.5em;
+        font-weight: 500;
+        font-size: 1.6rem;
+    }
+
+    /* Primary buttons */
+    .stButton > button {
+        background-color: #F4D35E;
+        color: #2E2E2E;
+        border-radius: 10px;
+        font-weight: 500;
+        border: none;
+    }
+
+    /* Remove white inner layer inside buttons */
+    .stButton > button span {
+        background-color: transparent !important;
+    }
+
+    /* Secondary buttons (Back) */
+    .stButton > button[data-testid="baseButton-secondary"] {
+        background-color: transparent;
+        color: #2E2E2E;
+        border: 1.5px solid #F4D35E;
+    }
+
+    .stFileUploader {
+        background-color: #FFFBEA;
+        border-radius: 12px;
+        padding: 1em;
+    }
+
+    .flip-card {
+        width: 100%;
+        height: 180px;
+        perspective: 1000px;
+        margin-bottom: 1.2em;
+    }
+
+    .flip-card-inner {
+        width: 100%;
+        height: 100%;
+        transition: transform 0.6s;
+        transform-style: preserve-3d;
+    }
+
+    .flip-card:hover .flip-card-inner {
+        transform: rotateY(180deg);
+    }
+
+    .flip-card-front, .flip-card-back {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        backface-visibility: hidden;
+        border-radius: 14px;
+        padding: 1.2em;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+    }
+
+    .flip-card-front {
+        background-color: #FFF4CC;
+    }
+
+    .flip-card-back {
+        background-color: #FDE68A;
+        transform: rotateY(180deg);
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+
+def render_global_header():
+    st.markdown("""
+        <div style="margin-top: 3rem; margin-bottom: 2.5rem;">
+            <div class="main-title">Educational Content Generator</div>
+            <div class="subtitle">
+                An intelligent workspace for structured learning.
+            </div>
+            <hr style="
+                margin-top: 2rem;
+                border: none;
+                border-top: 1px solid #E5E5E5;
+            ">
+        </div>
+    """, unsafe_allow_html=True)
+
+
+# APPLY STYLES AND HEADER
+load_custom_css()
+render_global_header()
+
+# --------------------------------------------------
+# SESSION STATE
+# --------------------------------------------------
+
+if "page" not in st.session_state:
+    st.session_state.page = 1
+
+def next_page():
+    st.session_state.page += 1
+
+def prev_page():
+    st.session_state.page -= 1
+
+# --------------------------------------------------
+# PAGE 1 — LEARNER LEVEL
+# --------------------------------------------------
+
+if st.session_state.page == 1:
+    st.markdown("<div class='section-title'>Choose Learner Level</div>", unsafe_allow_html=True)
+
+    st.session_state.learner_level = st.radio(
+        "Select your level:",
+        ["Beginner", "Intermediate", "Advanced"]
+    )
+
+    st.button("Next", on_click=next_page)
+
+# --------------------------------------------------
+# PAGE 2 — INPUT
+# --------------------------------------------------
+
+elif st.session_state.page == 2:
+    st.markdown("<div class='section-title'>Learning Input</div>", unsafe_allow_html=True)
+
+    st.session_state.input_type = st.selectbox(
+        "Choose content source:",
+        [
+            "YouTube Video (URL)",
+            "Website URL",
+            "Local Video File",
+            "PDF Document (Scanned Supported)",
+            "Audio File"
+        ]
     )
 
     uploaded_file = None
-    url = None
+    input_url = None
 
-    if input_type in ["Video", "PDF", "Audio"]:
-        uploaded_file = st.file_uploader("Upload file")
+    if "URL" in st.session_state.input_type:
+        input_url = st.text_input("Paste URL here")
+    else:
+        uploaded_file = st.file_uploader(
+            "Upload file",
+            type=["mp4", "mp3", "wav", "pdf"]
+        )
 
-    if input_type in ["YouTube", "Website"]:
-        url = st.text_input("Enter link")
+    col1, col2 = st.columns(2)
+    with col1:
+        st.button("Back", on_click=prev_page, type="secondary")
 
-    if st.button("Generate Notes"):
-        with st.spinner("Processing content..."):
+    with col2:
+        if st.button("Generate"):
+            with st.spinner("Processing input..."):
+                if st.session_state.input_type == "YouTube Video (URL)":
+                    audio = download_audio(input_url)
+                    st.session_state.text = transcribe_audio(audio)
 
-            # reset state for new input
-            st.session_state.text = None
-            st.session_state.notes = None
-            st.session_state.explanation = None
-            st.session_state.quiz = None
+                elif st.session_state.input_type == "Website URL":
+                    st.session_state.text = extract_text_from_website(input_url)
 
-            # SINGLE CANONICAL TRANSCRIPT FILE
-            transcript_path = "transcripts/generated_transcript.txt"
+                elif st.session_state.input_type == "Local Video File":
+                    audio = extract_audio_from_video(uploaded_file)
+                    st.session_state.text = transcribe_audio(audio)
 
-            if input_type == "YouTube":
-                audio_path = download_audio(url)
-                st.session_state.text = transcribe_audio(
-                    audio_path,
-                    save_path=transcript_path
-                )
+                elif st.session_state.input_type == "PDF Document (Scanned Supported)":
+                    st.session_state.text = extract_text_from_pdf(uploaded_file)
 
-            elif input_type == "Video":
-                video_path = save_uploaded_file(uploaded_file)
-                audio_path = extract_audio_from_video(video_path)
-                st.session_state.text = transcribe_audio(
-                    audio_path,
-                    save_path=transcript_path
-                )
+                elif st.session_state.input_type == "Audio File":
+                    st.session_state.text = transcribe_audio(uploaded_file)
 
-            elif input_type == "PDF":
-                st.session_state.text = extract_text_from_pdf(uploaded_file)
+                next_page()
 
-            elif input_type == "Website":
-                st.session_state.text = extract_text_from_website(url)
+# --------------------------------------------------
+# PAGE 3 — STRUCTURED NOTES
+# --------------------------------------------------
 
-            elif input_type == "Audio":
-                audio_path = save_uploaded_file(uploaded_file)
-                st.session_state.text = transcribe_audio(
-                    audio_path,
-                    save_path=transcript_path
-                )
+elif st.session_state.page == 3:
+    st.markdown("<div class='section-title'>Structured Notes</div>", unsafe_allow_html=True)
 
-            st.session_state.notes = generate_structured_notes_llm(
-                st.session_state.text
+    if "structured_notes" not in st.session_state:
+        st.session_state.structured_notes = generate_structured_notes_llm(
+            st.session_state.text,
+            st.session_state.learner_level
+        )
+
+    st.markdown(st.session_state.structured_notes)
+    st.button("Next", on_click=next_page)
+
+# --------------------------------------------------
+# PAGE 4 — EXPANDED EXPLANATION
+# --------------------------------------------------
+
+elif st.session_state.page == 4:
+    st.markdown("<div class='section-title'>Need a Deeper Explanation?</div>", unsafe_allow_html=True)
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        if st.button("Yes"):
+            st.session_state.expanded = generate_external_explanation_llm(
+                st.session_state.text,
+                st.session_state.learner_level
             )
+            st.markdown(st.session_state.expanded)
+            st.button("Next", on_click=next_page)
 
-# ======================================================
-# NOTES DISPLAY (NO HEADING, NO NUMBERS)
-# ======================================================
-if st.session_state.notes:
-    with stylable_container("notes_card", css_styles=".card"):
-        st.markdown(
-            clean_headings(st.session_state.notes),
-            unsafe_allow_html=True
-        )
+    with col2:
+        if st.button("No"):
+            next_page()
 
-# ======================================================
-# ADDITIONAL EXPLANATION (TYPED YES / NO)
-# ======================================================
-if st.session_state.notes:
-    with stylable_container("explain_card", css_styles=".card"):
-        st.header("Would you like a deeper explanation of this content?")
+# --------------------------------------------------
+# PAGE 5 — AUDIO
+# --------------------------------------------------
 
-        explain_input = st.text_input(
-            "Type yes or no",
-            placeholder="yes / no",
-            key="explain_input"
-        )
+elif st.session_state.page == 5:
+    st.markdown("<div class='section-title'>Audio Explanation</div>", unsafe_allow_html=True)
 
-        if explain_input.strip().lower() == "yes":
-            if st.button("Generate Explanation"):
-                with st.spinner("Generating explanation..."):
-                    st.session_state.explanation = (
-                        generate_external_explanation_llm(
-                            st.session_state.text
-                        )
-                    )
+    source = st.session_state.get("expanded", st.session_state.structured_notes)
 
-if st.session_state.explanation:
-    with stylable_container("expanded_card", css_styles=".card"):
-        st.markdown(st.session_state.explanation, unsafe_allow_html=True)
+    col1, col2 = st.columns(2)
 
-# ======================================================
-# AUDIO EXPLANATION (TYPED YES / NO)
-# ======================================================
-if st.session_state.notes:
-    with stylable_container("audio_card", css_styles=".card"):
-        st.header("Would you like an audio explanation of this content?")
+    with col1:
+        if st.button("Yes"):
+            audio = generate_audio_from_text(source)
+            st.audio(audio)
+            st.button("Next", on_click=next_page)
 
-        audio_input = st.text_input(
-            "Type yes or no",
-            placeholder="yes / no",
-            key="audio_input"
-        )
+    with col2:
+        if st.button("No"):
+            next_page()
 
-        if audio_input.strip().lower() == "yes":
-            audio_text = (
-                st.session_state.explanation
-                if st.session_state.explanation
-                else st.session_state.notes
-            )
+# --------------------------------------------------
+# PAGE 6 — QUIZ
+# --------------------------------------------------
 
-            with st.spinner("Generating audio explanation..."):
-                audio_file = generate_audio_from_text(audio_text)
+elif st.session_state.page == 6:
+    st.markdown("<div class='section-title'>Knowledge Check</div>", unsafe_allow_html=True)
 
-            if audio_file:
-                st.audio(audio_file)
-            else:
-                st.warning(
-                    "Audio explanation is currently unavailable due to API limitations."
-                )
-
-# ======================================================
-# QUIZ
-# ======================================================
-if st.session_state.notes:
-    with stylable_container("quiz_card", css_styles=".card"):
-        st.header("Knowledge Check")
-
-        if st.button("Generate Quiz"):
-            quiz_text = generate_quiz_llm(st.session_state.notes)
-            st.session_state.quiz = parse_quiz(quiz_text)
-
-if st.session_state.quiz:
+    quiz = parse_quiz(generate_quiz_llm(st.session_state.text))
     wrong = 0
 
-    for i, q in enumerate(st.session_state.quiz):
-        st.subheader(q["question"])
-        ans = st.radio("Select answer", q["options"], key=f"quiz_{i}")
-        if ans and ans[0] != q["answer"]:
+    for i, q in enumerate(quiz):
+        st.markdown(f"**{q['question']}**")
+        ans = st.radio("Choose:", q["options"], key=i)
+        if not ans.startswith(q["answer"]):
             wrong += 1
 
-    if st.button("Submit Quiz"):
-        if wrong > 0:
-            st.warning(explain_again())
+    if st.button("Submit"):
+        if wrong:
+            st.error(explain_again())
         else:
-            st.success("Excellent understanding.")
+            st.success("Excellent understanding")
+        st.button("Next", on_click=next_page)
+
+# --------------------------------------------------
+# PAGE 7 — FLASHCARDS
+# --------------------------------------------------
+
+elif st.session_state.page == 7:
+    st.markdown("<div class='section-title'>Flashcards for Revision</div>", unsafe_allow_html=True)
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        if st.button("Yes"):
+            cards = parse_flashcards(
+                generate_flashcards_llm(
+                    st.session_state.text,
+                    st.session_state.learner_level
+                )
+            )
+
+            for c in cards:
+                st.markdown(f"""
+                <div class="flip-card">
+                    <div class="flip-card-inner">
+                        <div class="flip-card-front">
+                            <strong>Question</strong>
+                            <p>{c['question']}</p>
+                        </div>
+                        <div class="flip-card-back">
+                            <strong>Answer</strong>
+                            <p>{c['answer']}</p>
+                        </div>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+
+    with col2:
+        if st.button("No"):
+            st.success("Learning session completed")

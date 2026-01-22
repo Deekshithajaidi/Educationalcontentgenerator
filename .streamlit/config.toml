@@ -1,8 +1,0 @@
-[theme]
-base="light"
-
-primaryColor="#CDB4DB"            # pastel lavender
-backgroundColor="#FFFDF9"         # soft cream
-secondaryBackgroundColor="#F1E8F7"
-textColor="#3E3E3E"
-font="sans serif"
