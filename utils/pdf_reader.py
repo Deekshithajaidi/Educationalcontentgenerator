@@ -16,3 +16,4 @@ def extract_text_from_pdf(pdf_path):
         text = extract_text_from_scanned_pdf(pdf_path)
 
     return text
+

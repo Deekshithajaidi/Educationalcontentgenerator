@@ -1,4 +1,6 @@
 import streamlit as st
+from openai import OpenAI
+import tempfile, os
 
 from utils.youtube_audio import download_audio
 from utils.video_audio import extract_audio_from_video
@@ -7,347 +9,454 @@ from utils.pdf_reader import extract_text_from_pdf
 from utils.web_reader import extract_text_from_website
 from utils.text_to_audio import generate_audio_from_text
 
-from main import (
-    generate_structured_notes_llm,
-    generate_external_explanation_llm,
-    generate_quiz_llm,
-    generate_flashcards_llm,
-    parse_quiz,
-    parse_flashcards,
-    explain_again
-)
-
-# --------------------------------------------------
-# PAGE CONFIG
-# --------------------------------------------------
-
-st.set_page_config(
-    page_title="Educational Content Generator",
-    layout="wide"
-)
-
-# --------------------------------------------------
-# CUSTOM CSS (PASTEL + STRICT FONT + SAFE BUTTONS)
-# --------------------------------------------------
-
-def load_custom_css():
-    st.markdown("""
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&display=swap');
-
-    html, body, div, span, p, label, input, textarea, button,
-    h1, h2, h3, h4, h5, h6 {
-        font-family: 'IBM Plex Mono', monospace !important;
-        color: #2E2E2E;
-        background-color: #FFFDF6;
-    }
-
-    .main-title {
-        font-size: 3rem;
-        font-weight: 600;
-        margin-bottom: 0.3em;
-    }
-
-    .subtitle {
-        font-size: 1.1rem;
-        color: #555555;
-        margin-bottom: 2.2em;
-    }
-
-    .section-title {
-        background-color: #FFF4CC;
-        padding: 1em 1.2em;
-        border-radius: 14px;
-        margin-bottom: 1.5em;
-        font-weight: 500;
-        font-size: 1.6rem;
-    }
-
-    /* Primary buttons */
-    .stButton > button {
-        background-color: #F4D35E;
-        color: #2E2E2E;
-        border-radius: 10px;
-        font-weight: 500;
-        border: none;
-    }
-
-    /* Remove white inner layer inside buttons */
-    .stButton > button span {
-        background-color: transparent !important;
-    }
-
-    /* Secondary buttons (Back) */
-    .stButton > button[data-testid="baseButton-secondary"] {
-        background-color: transparent;
-        color: #2E2E2E;
-        border: 1.5px solid #F4D35E;
-    }
-
-    .stFileUploader {
-        background-color: #FFFBEA;
-        border-radius: 12px;
-        padding: 1em;
-    }
-
-    .flip-card {
-        width: 100%;
-        height: 180px;
-        perspective: 1000px;
-        margin-bottom: 1.2em;
-    }
-
-    .flip-card-inner {
-        width: 100%;
-        height: 100%;
-        transition: transform 0.6s;
-        transform-style: preserve-3d;
-    }
-
-    .flip-card:hover .flip-card-inner {
-        transform: rotateY(180deg);
-    }
-
-    .flip-card-front, .flip-card-back {
-        position: absolute;
-        width: 100%;
-        height: 100%;
-        backface-visibility: hidden;
-        border-radius: 14px;
-        padding: 1.2em;
-        box-shadow: 0 4px 10px rgba(0,0,0,0.08);
-    }
-
-    .flip-card-front {
-        background-color: #FFF4CC;
-    }
-
-    .flip-card-back {
-        background-color: #FDE68A;
-        transform: rotateY(180deg);
-    }
-    </style>
-    """, unsafe_allow_html=True)
+from pdf2image import convert_from_bytes
+import pytesseract
 
 
-def render_global_header():
-    st.markdown("""
-        <div style="margin-top: 3rem; margin-bottom: 2.5rem;">
-            <div class="main-title">Educational Content Generator</div>
-            <div class="subtitle">
-                An intelligent workspace for structured learning.
-            </div>
-            <hr style="
-                margin-top: 2rem;
-                border: none;
-                border-top: 1px solid #E5E5E5;
-            ">
-        </div>
-    """, unsafe_allow_html=True)
+# ---------------- APP CONFIG ----------------
+st.set_page_config(page_title="AI Study Assistant", layout="centered")
+
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&display=swap');
+
+/* ===== SOFT CREAM BACKGROUND ===== */
+html, body {
+    background-color: #FFFDF5 !important;
+}
+
+/* Streamlit main container */
+.stApp {
+    background-color: #FFFDF5 !important;
+}
+
+/* Content card */
+section.main > div {
+    background-color: #FFF8E6;
+    border-radius: 16px;
+    padding: 2.5rem;
+}
+
+/* ===== GLOBAL FONT (CLEAN TYPEWRITER) ===== */
+html, body, div, span, applet, object, iframe,
+h1, h2, h3, h4, h5, h6, p, blockquote, pre,
+a, abbr, acronym, address, big, cite, code,
+del, dfn, em, img, ins, kbd, q, s, samp,
+small, strike, strong, sub, sup, tt, var,
+b, u, i, center,
+dl, dt, dd, ol, ul, li,
+fieldset, form, label, legend,
+table, caption, tbody, tfoot, thead, tr, th, td,
+article, aside, canvas, details, embed,
+figure, figcaption, footer, header, hgroup,
+menu, nav, output, ruby, section, summary,
+time, mark, audio, video,
+input, textarea, select, button,
+.stButton, .stRadio, .stCheckbox, .stSelectbox,
+[class*="css"] {
+    font-family: 'IBM Plex Mono', monospace !important;
+    color: #2E2E2E;
+}
+
+/* ===== BUTTONS (BRIGHT BUT SOFT YELLOW) ===== */
+.stButton > button {
+    background-color: #FFE08A;
+    color: #2E2E2E;
+    border-radius: 10px;
+    border: none;
+    padding: 0.5rem 1.2rem;
+}
+
+/* ===== RADIO OPTIONS ===== */
+.stRadio label {
+    background-color: #FFF2C6;
+    padding: 10px 14px;
+    border-radius: 10px;
+    margin: 6px 0;
+}
+</style>
+""", unsafe_allow_html=True)
+
+client = OpenAI()
+
+if "step" not in st.session_state:
+    st.session_state.step = 1
 
 
-# APPLY STYLES AND HEADER
-load_custom_css()
-render_global_header()
+# ---------------- HELPERS ----------------
+def back_button(prev_step):
+    if st.button("Back"):
+        st.session_state.step = prev_step
+        st.rerun()
 
-# --------------------------------------------------
-# SESSION STATE
-# --------------------------------------------------
 
-if "page" not in st.session_state:
-    st.session_state.page = 1
+def save_uploaded_file(uploaded_file):
+    suffix = os.path.splitext(uploaded_file.name)[1]
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(uploaded_file.read())
+        return tmp.name
 
-def next_page():
-    st.session_state.page += 1
 
-def prev_page():
-    st.session_state.page -= 1
+def extract_text_from_scanned_pdf(uploaded_file):
+    images = convert_from_bytes(uploaded_file.read())
+    return "".join(pytesseract.image_to_string(img) for img in images)
 
-# --------------------------------------------------
-# PAGE 1 — LEARNER LEVEL
-# --------------------------------------------------
 
-if st.session_state.page == 1:
-    st.markdown("<div class='section-title'>Choose Learner Level</div>", unsafe_allow_html=True)
+# ---------------- LLM FUNCTIONS ----------------
+def generate_structured_notes_llm(text, level):
+    prompt = f"""
+Create structured study notes.
 
-    st.session_state.learner_level = st.radio(
-        "Select your level:",
-        ["Beginner", "Intermediate", "Advanced"]
+LEARNER LEVEL: {level}
+
+1. Definition
+2. Explanation
+3. Key Points
+
+RULES:
+- Use ONLY information present in the text
+- Do NOT add external knowledge
+
+TEXT:
+{text}
+"""
+    return client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.2
+    ).choices[0].message.content
+
+
+def generate_external_explanation_llm(text, level):
+    prompt = f"""
+Explain the topic in more depth.
+
+LEARNER LEVEL: {level}
+
+CONTENT:
+{text}
+"""
+    return client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.3
+    ).choices[0].message.content
+
+
+def generate_quiz_llm(text):
+    prompt = f"""
+Create EXACTLY 2 multiple-choice questions (MCQs) based ONLY on the text below.
+
+RULES:
+- 4 options (A, B, C, D)
+- EXACTLY ONE correct answer
+- FOLLOW THE FORMAT STRICTLY
+
+FORMAT (DO NOT CHANGE):
+
+Q1. <question>
+A. <option>
+B. <option>
+C. <option>
+D. <option>
+Answer: <A/B/C/D>
+
+Q2. <question>
+A. <option>
+B. <option>
+C. <option>
+D. <option>
+Answer: <A/B/C/D>
+
+TEXT:
+{text}
+"""
+    return client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.2
+    ).choices[0].message.content
+
+
+def generate_flashcards_llm(text, level):
+    prompt = f"""
+Create flashcards.
+
+LEARNER LEVEL: {level}
+
+FORMAT:
+Q: <question>
+A: <answer>
+
+TEXT:
+{text}
+"""
+    return client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.2
+    ).choices[0].message.content
+
+
+# ---------------- PARSERS ----------------
+def parse_quiz(text):
+    quiz = []
+    for block in text.strip().split("\n\n"):
+        lines = block.split("\n")
+        opts = [l for l in lines if l.startswith(("A.", "B.", "C.", "D."))]
+        ans = [l for l in lines if l.lower().startswith("answer")]
+        if opts and ans:
+            quiz.append({
+                "q": lines[0],
+                "opts": opts,
+                "ans": ans[0].split(":")[-1].strip()
+            })
+    return quiz
+
+
+def parse_flashcards(text):
+    cards = []
+
+    for block in text.strip().split("\n\n"):
+        question = None
+        answer = None
+
+        for line in block.split("\n"):
+            line = line.strip()
+            if line.startswith("Q:"):
+                question = line.replace("Q:", "").strip()
+            elif line.startswith("A:"):
+                answer = line.replace("A:", "").strip()
+
+        if question and answer:
+            cards.append({
+                "q": question,
+                "a": answer
+            })
+
+    return cards
+
+
+
+def explain_again():
+    return "Some answers were incorrect. Please review the explanation above and revise."
+
+
+# ================= FLOW =================
+
+# PAGE 1 — LEVEL
+if st.session_state.step == 1:
+    st.markdown("## Educational Content Generator")
+    st.markdown("*An intelligent workspace for structured learning.*")
+    st.markdown("---")
+
+    st.title("Choose Learner Level")
+    st.session_state.level = st.radio(
+        "Select level:", ["Beginner", "Intermediate", "Advanced"]
+    )
+    if st.button("Next"):
+        st.session_state.step = 2
+        st.rerun()
+
+
+# PAGE 2 — NAVIGATION
+elif st.session_state.step == 2:
+    st.title("Input Source")
+    back_button(1)
+    if st.button("Continue"):
+        st.session_state.step = 3
+        st.rerun()
+
+
+# PAGE 3 — INPUT
+elif st.session_state.step == 3:
+    st.title("Provide Input")
+    back_button(2)
+
+    choice = st.radio(
+        "Choose input type:",
+        ["YouTube URL", "Website URL", "Video File", "Audio File", "PDF Document"]
     )
 
-    st.button("Next", on_click=next_page)
-
-# --------------------------------------------------
-# PAGE 2 — INPUT
-# --------------------------------------------------
-
-elif st.session_state.page == 2:
-    st.markdown("<div class='section-title'>Learning Input</div>", unsafe_allow_html=True)
-
-    st.session_state.input_type = st.selectbox(
-        "Choose content source:",
-        [
-            "YouTube Video (URL)",
-            "Website URL",
-            "Local Video File",
-            "PDF Document (Scanned Supported)",
-            "Audio File"
-        ]
-    )
-
-    uploaded_file = None
-    input_url = None
-
-    if "URL" in st.session_state.input_type:
-        input_url = st.text_input("Paste URL here")
+    if choice in ["YouTube URL", "Website URL"]:
+        url = st.text_input("Enter URL")
     else:
-        uploaded_file = st.file_uploader(
+        file = st.file_uploader(
             "Upload file",
             type=["mp4", "mp3", "wav", "pdf"]
         )
 
-    col1, col2 = st.columns(2)
-    with col1:
-        st.button("Back", on_click=prev_page, type="secondary")
+    if st.button("Process Input"):
+        if choice == "YouTube URL":
+            audio_path = download_audio(url)
+            text = transcribe_audio(audio_path)
 
-    with col2:
-        if st.button("Generate"):
-            with st.spinner("Processing input..."):
-                if st.session_state.input_type == "YouTube Video (URL)":
-                    audio = download_audio(input_url)
-                    st.session_state.text = transcribe_audio(audio)
+        elif choice == "Website URL":
+            text = extract_text_from_website(url)
 
-                elif st.session_state.input_type == "Website URL":
-                    st.session_state.text = extract_text_from_website(input_url)
+        elif choice == "Video File":
+            video_path = save_uploaded_file(file)
+            audio_path = extract_audio_from_video(video_path)
+            text = transcribe_audio(audio_path)
 
-                elif st.session_state.input_type == "Local Video File":
-                    audio = extract_audio_from_video(uploaded_file)
-                    st.session_state.text = transcribe_audio(audio)
+        elif choice == "Audio File":
+            audio_path = save_uploaded_file(file)
+            text = transcribe_audio(audio_path)
 
-                elif st.session_state.input_type == "PDF Document (Scanned Supported)":
-                    st.session_state.text = extract_text_from_pdf(uploaded_file)
+        else:
+            pdf_path = save_uploaded_file(file)
+            text = extract_text_from_pdf(pdf_path)
+            if not text.strip():
+                text = extract_text_from_scanned_pdf(file)
 
-                elif st.session_state.input_type == "Audio File":
-                    st.session_state.text = transcribe_audio(uploaded_file)
+        st.session_state.text = text
+        st.session_state.step = 4
+        st.rerun()
 
-                next_page()
 
-# --------------------------------------------------
-# PAGE 3 — STRUCTURED NOTES
-# --------------------------------------------------
+# PAGE 4 — NOTES
+elif st.session_state.step == 4:
+    st.title("Structured Study Notes")
+    back_button(3)
 
-elif st.session_state.page == 3:
-    st.markdown("<div class='section-title'>Structured Notes</div>", unsafe_allow_html=True)
+    st.session_state.notes = generate_structured_notes_llm(
+        st.session_state.text,
+        st.session_state.level
+    )
+    st.write(st.session_state.notes)
 
-    if "structured_notes" not in st.session_state:
-        st.session_state.structured_notes = generate_structured_notes_llm(
+    if st.button("Continue"):
+        st.session_state.step = 5
+        st.rerun()
+
+
+# PAGE 5 — EXPLANATION
+elif st.session_state.step == 5:
+    st.title("Do you want an extended explanation?")
+    back_button(4)
+
+    if st.button("Yes"):
+        st.session_state.expanded = generate_external_explanation_llm(
             st.session_state.text,
-            st.session_state.learner_level
+            st.session_state.level
+        )
+        st.write(st.session_state.expanded)
+
+    if st.button("Next"):
+        st.session_state.step = 6
+        st.rerun()
+
+
+# PAGE 6 — AUDIO
+elif st.session_state.step == 6:
+    st.title("Do you want an audio explanation?")
+    back_button(5)
+
+    if st.button("Yes"):
+        audio = generate_audio_from_text(
+            st.session_state.get("expanded", st.session_state.notes)
+        )
+        st.audio(audio)
+
+    if st.button("Next"):
+        st.session_state.step = 7
+        st.rerun()
+
+
+# PAGE 7 — QUIZ
+elif st.session_state.step == 7:
+    st.title("Quiz")
+    back_button(6)
+
+    if "quiz" not in st.session_state:
+        st.session_state.quiz = parse_quiz(
+            generate_quiz_llm(st.session_state.text)
         )
 
-    st.markdown(st.session_state.structured_notes)
-    st.button("Next", on_click=next_page)
+    if "quiz_submitted" not in st.session_state:
+        st.session_state.quiz_submitted = False
 
-# --------------------------------------------------
-# PAGE 4 — EXPANDED EXPLANATION
-# --------------------------------------------------
-
-elif st.session_state.page == 4:
-    st.markdown("<div class='section-title'>Need a Deeper Explanation?</div>", unsafe_allow_html=True)
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        if st.button("Yes"):
-            st.session_state.expanded = generate_external_explanation_llm(
-                st.session_state.text,
-                st.session_state.learner_level
-            )
-            st.markdown(st.session_state.expanded)
-            st.button("Next", on_click=next_page)
-
-    with col2:
-        if st.button("No"):
-            next_page()
-
-# --------------------------------------------------
-# PAGE 5 — AUDIO
-# --------------------------------------------------
-
-elif st.session_state.page == 5:
-    st.markdown("<div class='section-title'>Audio Explanation</div>", unsafe_allow_html=True)
-
-    source = st.session_state.get("expanded", st.session_state.structured_notes)
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        if st.button("Yes"):
-            audio = generate_audio_from_text(source)
-            st.audio(audio)
-            st.button("Next", on_click=next_page)
-
-    with col2:
-        if st.button("No"):
-            next_page()
-
-# --------------------------------------------------
-# PAGE 6 — QUIZ
-# --------------------------------------------------
-
-elif st.session_state.page == 6:
-    st.markdown("<div class='section-title'>Knowledge Check</div>", unsafe_allow_html=True)
-
-    quiz = parse_quiz(generate_quiz_llm(st.session_state.text))
     wrong = 0
 
-    for i, q in enumerate(quiz):
-        st.markdown(f"**{q['question']}**")
-        ans = st.radio("Choose:", q["options"], key=i)
-        if not ans.startswith(q["answer"]):
+    for i, q in enumerate(st.session_state.quiz):
+        st.subheader(q["q"])
+        option_map = {opt[0]: opt for opt in q["opts"]}
+
+        ans = st.radio(
+            "Choose an answer:",
+            list(option_map.keys()),
+            format_func=lambda x: option_map[x],
+            key=f"quiz_{i}"
+        )
+
+        if ans != q["ans"]:
             wrong += 1
 
-    if st.button("Submit"):
-        if wrong:
+    if st.button("Submit Quiz"):
+        st.session_state.quiz_wrong = wrong
+        st.session_state.quiz_submitted = True
+
+    if st.session_state.quiz_submitted:
+        if st.session_state.quiz_wrong:
             st.error(explain_again())
         else:
-            st.success("Excellent understanding")
-        st.button("Next", on_click=next_page)
+            st.success("Excellent understanding!")
 
-# --------------------------------------------------
-# PAGE 7 — FLASHCARDS
-# --------------------------------------------------
+        if st.button("Continue"):
+            del st.session_state.quiz
+            del st.session_state.quiz_submitted
+            del st.session_state.quiz_wrong
+            st.session_state.step = 8
+            st.rerun()
 
-elif st.session_state.page == 7:
-    st.markdown("<div class='section-title'>Flashcards for Revision</div>", unsafe_allow_html=True)
 
-    col1, col2 = st.columns(2)
+# PAGE 8 — FLASHCARD DECISION
+elif st.session_state.step == 8:
+    st.title("Do you want flashcards for revision?")
+    back_button(7)
 
-    with col1:
-        if st.button("Yes"):
-            cards = parse_flashcards(
-                generate_flashcards_llm(
-                    st.session_state.text,
-                    st.session_state.learner_level
-                )
+    if st.button("Yes"):
+        st.session_state.cards = parse_flashcards(
+            generate_flashcards_llm(
+                st.session_state.text,
+                st.session_state.level
             )
+        )
+        st.session_state.card_idx = 0
+        st.session_state.step = 9
+        st.rerun()
 
-            for c in cards:
-                st.markdown(f"""
-                <div class="flip-card">
-                    <div class="flip-card-inner">
-                        <div class="flip-card-front">
-                            <strong>Question</strong>
-                            <p>{c['question']}</p>
-                        </div>
-                        <div class="flip-card-back">
-                            <strong>Answer</strong>
-                            <p>{c['answer']}</p>
-                        </div>
-                    </div>
-                </div>
-                """, unsafe_allow_html=True)
+    if st.button("No"):
+        st.session_state.step = 10
+        st.rerun()
 
-    with col2:
-        if st.button("No"):
-            st.success("Learning session completed")
+
+# PAGE 9 — FLASHCARDS
+elif st.session_state.step == 9:
+    back_button(8)
+
+    cards = st.session_state.cards
+    i = st.session_state.card_idx
+
+    st.title(f"Flashcard {i+1} / {len(cards)}")
+    st.write(f"**Q:** {cards[i]['q']}")
+
+    if st.button("Flip"):
+        st.write(f"**A:** {cards[i]['a']}")
+
+    if i + 1 < len(cards):
+        if st.button("Next Card"):
+            st.session_state.card_idx += 1
+            st.rerun()
+    else:
+        st.success("All flashcards completed 🎉")
+        if st.button("Finish Session"):
+            st.session_state.step = 10
+            st.rerun()
+
+
+# PAGE 10 — COMPLETION
+elif st.session_state.step == 10:
+    st.title("Learning Session Completed")
+    st.success("Great job! You’ve completed the entire learning flow.")
+

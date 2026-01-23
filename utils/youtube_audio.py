@@ -17,3 +17,4 @@ def download_audio(youtube_url, output_path="audio"):
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(youtube_url, download=True)
         return f"{output_path}/{info['id']}.wav"
+    

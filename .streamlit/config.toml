@@ -1,0 +1,9 @@
+[theme]
+base = "light"
+
+primaryColor = "#F4D03F"        # pastel yellow
+backgroundColor = "#FFFDF5"     # soft off-white
+secondaryBackgroundColor = "#FFF4CC"
+textColor = "#3D3D3D"
+
+font = "monospace"

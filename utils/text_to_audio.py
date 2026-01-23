@@ -24,4 +24,3 @@ def generate_audio_from_text(text, filename="spoken_explanation.mp3"):
         print("\nAudio generation failed due to API quota limits.")
         print(" This feature requires active OpenAI credits.")
         return None
-

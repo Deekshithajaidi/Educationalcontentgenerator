@@ -42,3 +42,4 @@ def transcribe_audio(audio_path, save_path=None):
         print(f"Transcript saved at: {absolute_save_path}")
 
     return text
+

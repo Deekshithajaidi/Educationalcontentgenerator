@@ -5,3 +5,4 @@ if __name__ == "__main__":
     text = transcribe_audio(audio_path)
     print("\n--- TRANSCRIPT ---\n")
     print(text[:1000])  # print first 1000 characters only
+    
