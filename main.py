@@ -86,7 +86,7 @@ STUDIED CONTENT:
 
 # ---------------- QUIZ GENERATION (FIXED) ----------------
 
-def generate_quiz_llm(text):
+def generate_quiz_llm(text, level):
     prompt = f"""
 Create EXACTLY 2 multiple-choice questions (MCQs) based ONLY on the text below.
 
